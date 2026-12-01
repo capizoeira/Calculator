@@ -15,43 +15,47 @@ jobs:
 
       - name: Extrair arquivo
         run: |
-          echo "=== RAIZ DO REPO ==="
-          ls -la
           mkdir -p temp fonte
+          shopt -s nullglob
+          ARQUIVOS=(*.001 *.7z *.zip *.rar *.tar.xz *.tar.gz)
+
+          if [ ${#ARQUIVOS[@]} -eq 0 ]; then
+            echo "Erro: nenhum arquivo (.001, .7z, .zip, .rar, .tar.xz, .tar.gz) encontrado na raiz do repositorio."
+            ls -la
+            exit 1
+          fi
+
           sudo apt-get update -y && sudo apt-get install -y p7zip-full unrar
 
-          for f in *.001 *.7z *.zip *.rar *.tar.xz *.tar.gz; do
-            [ -e "$f" ] || continue
-            echo "Extraindo $f..."
+          for f in "${ARQUIVOS[@]}"; do
+            echo "A extrair $f..."
             case "$f" in
-              *.001|*.7z) 7z x -y "$f" -otemp || true ;;
-              *.zip) unzip -qo "$f" -d temp || true ;;
-              *.rar) unrar x -o+ "$f" temp/ || true ;;
-              *.tar.xz) tar -xf "$f" -C temp || true ;;
-              *.tar.gz) tar -xzf "$f" -C temp || true ;;
+              *.001|*.7z) 7z x -y "$f" -otemp ;;
+              *.zip) unzip -qo "$f" -d temp ;;
+              *.rar) unrar x -o+ "$f" temp/ ;;
+              *.tar.xz) tar -xf "$f" -C temp ;;
+              *.tar.gz) tar -xzf "$f" -C temp ;;
             esac
           done
 
-          echo "=== DENTRO DE TEMP ==="
-          find temp -maxdepth 3 || true
-
           for z in temp/*.zip; do
-            [ -e "$z" ] || continue
-            unzip -qo "$z" -d fonte || true
+            unzip -qo "$z" -d fonte
           done
 
           for s in temp/*.7z; do
-            [ -e "$s" ] || continue
-            7z x -y "$s" -ofonte || true
+            7z x -y "$s" -ofonte
           done
 
           cp -rn temp/* fonte/ 2>/dev/null || true
 
-          echo "=== DENTRO DE FONTE ==="
-          find fonte -maxdepth 4 || true
+          if [ -z "$(ls -A fonte 2>/dev/null)" ]; then
+            echo "Erro: a pasta fonte ficou vazia apos a extracao."
+            ls -la temp
+            exit 1
+          fi
 
       - name: Configurar Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           java-version: '17'
           distribution: 'temurin'
@@ -62,17 +66,18 @@ jobs:
           PASTA_GRADLE=$(find fonte \( -name "build.gradle" -o -name "build.gradle.kts" \) | head -n 1 | xargs -r dirname)
 
           if [ -n "$PASTA_GRADLEW" ]; then
-            echo "Usando gradlew em: $PASTA_GRADLEW"
+            echo "A usar gradlew em: $PASTA_GRADLEW"
             cd "$PASTA_GRADLEW"
             chmod +x ./gradlew
             ./gradlew assembleDebug --stacktrace
           elif [ -n "$PASTA_GRADLE" ]; then
-            echo "Sem gradlew, usando gradle do sistema em: $PASTA_GRADLE"
+            echo "Sem gradlew, a usar gradle do sistema em: $PASTA_GRADLE"
             sudo apt-get update -y && sudo apt-get install -y gradle
             cd "$PASTA_GRADLE"
             gradle assembleDebug --stacktrace
           else
-            echo "Nenhum projeto Gradle encontrado em fonte."
+            echo "Nenhum projeto Gradle encontrado dentro de fonte."
+            find fonte -maxdepth 4
             exit 1
           fi
 
